@@ -17,7 +17,7 @@ on:
   check_suite:
     types:
       - completed
-  status: {}
+
 
 jobs:
   auto-merge:
@@ -28,7 +28,9 @@ jobs:
       pull-requests: write
     steps:
       - name: Enable auto-merge
-        uses: hmarr/auto-merge@v2
+        # Use a maintained action to enable GitHub auto-merge for the pull request
+        uses: peter-evans/enable-pull-request-automerge@v2
         with:
-          github-token: ${{ secrets.GITHUB_TOKEN }}
+          token: ${{ secrets.GITHUB_TOKEN }}
+          pull-request-number: ${{ github.event.pull_request.number }}
           merge-method: squash

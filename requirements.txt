@@ -2,3 +2,4 @@ requests==2.32.3
 python-dotenv==1.1.0
 gspread==6.2.0
 google-generativeai==0.8.4
+pytest==8.3.4

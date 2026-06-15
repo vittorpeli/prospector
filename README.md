@@ -31,6 +31,26 @@ python upload.py              # Upload para Google Sheets
 | `APOLLO_API_KEY` | Opcional | Chave da Apollo.io para enriquecimento (camada 3) |
 | `GOOGLE_SHEETS_CREDENTIALS` | Sim (upload) | Caminho para JSON da Service Account do Google Sheets |
 
+## Disparo de Emails (Google Apps Script)
+
+Após o upload dos leads para o Google Sheets, é possível disparar os cold emails
+diretamente da planilha usando Google Apps Script.
+
+### Instalação
+
+1. Abra a planilha **Leads Prospector** no Google Sheets.
+2. Vá em **Extensões → Apps Script**.
+3. No editor do Apps Script, cole o conteúdo de `appscript/disparo.gs`.
+4. Salve (Ctrl+S) e feche o editor.
+5. Autorize o script quando solicitado (permissões: Gmail, Sheets, UI).
+6. Recarregue a planilha.
+
+### Uso
+
+No menu **🚀 Prospecção**, clique em **📨 Enviar emails pendentes**.
+O script processará todas as linhas com Status começando por `Mensagem gerada`,
+enviará os emails via Gmail e atualizará o Status para `Enviado` (ou `Erro: ...` em caso de falha).
+
 ## Licença
 
 MIT

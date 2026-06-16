@@ -182,6 +182,9 @@ def enrich_leads(caminho_csv: str, limite: Optional[int] = None):
 
     total = len(leads)
     found = sum(1 for l in leads if l["Email"])
+    
+    if found == 0: return None
+    if found == total: print(f"\nPronto. Todos os {total} emails encontrados. Salvo em {output_path}")
     print(f"\nPronto. {found}/{total} emails encontrados. Salvo em {output_path}")
 
 

@@ -4,12 +4,27 @@ import re
 import time
 from typing import Optional
 
+from urllib.parse import urljoin
+from bs4 import BeautifulSoup
+
 import requests
 from dotenv import load_dotenv
 
 load_dotenv()
 
 APOLLO_API_KEY = os.getenv("APOLLO_API_KEY")
+
+COMMON_PATHS = [
+    "",
+    "/contato",
+    "/contact",
+    "/fale-conosco",
+    "/sobre",
+    "/about",
+    "/empresa",
+    "/politica-de-privacidade",
+    "/privacy-policy",
+]
 
 GENERIC_LOCAL_PARTS = {
     "noreply", "no-reply", "no_reply", "donotreply", "do-not-reply",
@@ -30,6 +45,86 @@ HEADERS = {
     )
 }
 
+def get_candidate_urls(base_url: str, session: requests.Session) -> list[str]:
+    urls = set()
+
+    if not base_url.startswith(("http://", "https://")):
+        base_url = "https://" + base_url
+    
+    urls.add(base_url.rstrip("/"))
+
+    for path in COMMON_PATHS:
+        urls.add(urljoin(base_url, path))
+    
+    try:
+        resp = session.get(base_url, timeout=8, headers=HEADERS)
+        resp.raise_for_status()
+
+        soup = BeautifulSoup(resp.text, "html.parser")
+
+        keywords = {
+            "contato",
+            "contact",
+            "fale",
+            "about",
+            "sobre",
+            "empresa",
+            "privacy",
+            "privacidade",
+        }
+
+        for link in soup.find_all("a", href=True):
+            href = link["href"]
+
+            if any(keyword in href.lower() for keyword in keywords):
+                urls.add(urljoin(base_url, href))
+    except requests.RequestException:
+        pass
+
+    return list(urls)
+
+def scrape_website_for_emails(url: str, session: requests.Session) -> list[str]:
+    found_emails = set()
+
+    for candidate_url in get_candidate_urls(url, session):
+        try:
+            resp = session.get(
+                candidate_url,
+                timeout=8,
+                headers=HEADERS
+            )
+
+            if resp.status_code >= 400:
+                continue
+
+            soup = BeautifulSoup(resp.text, "html.parser")
+            for link in soup.find_all("a", href=True):
+                href = link["href"]
+
+                if href.startswith("mailto:"):
+                    email = href.replace("mailto:", "").strip()
+                    found_emails.add(email.lower())
+
+            emails = extract_emails_from_html(resp.text)
+
+            for email in emails:
+                found_emails.add(email)
+
+        except requests.RequestException:
+            continue
+    
+    return sorted(found_emails)
+
+
+def extract_instagram(html: str) -> Optional[str]:
+    INSTAGRAM_REGEX = r"(https?:\/\/)?(www\.)?instagram\.com\/[A-Za-z0-9_.]+"
+    
+    match = re.search(INSTAGRAM_REGEX, html, re.IGNORECASE)
+
+    if match:
+        return match.group(0)
+    
+    return None
 
 def extract_emails_from_html(html: str) -> list[str]:
     if not html:
@@ -59,53 +154,6 @@ def extract_emails_from_html(html: str) -> list[str]:
 
     return result
 
-
-def scrape_website_for_emails(url: str, session: requests.Session) -> list[str]:
-    if not url:
-        return []
-
-    if not url.startswith("http://") and not url.startswith("https://"):
-        url = "https://" + url
-
-    try:
-        resp = session.get(url, timeout=15, headers=HEADERS)
-        resp.raise_for_status()
-        return extract_emails_from_html(resp.text)
-    except requests.RequestException:
-        return []
-
-
-def buscar_cnpj_google(nome: str, session: requests.Session) -> Optional[str]:
-    query = f'"{nome}" CNPJ site:receita.fazenda.gov.br'
-    search_url = f"https://www.google.com/search?q={requests.utils.quote(query)}"
-    try:
-        resp = session.get(search_url, timeout=15, headers=HEADERS)
-        cnpjs = re.findall(r"\b\d{2}\.\d{3}\.\d{3}/\d{4}-\d{2}\b", resp.text)
-        if not cnpjs:
-            return None
-        return cnpjs[0].replace(".", "").replace("/", "").replace("-", "")
-    except requests.RequestException:
-        return None
-
-
-def consultar_brasilapi(cnpj: str, session: requests.Session) -> Optional[str]:
-    url = f"https://brasilapi.com.br/api/cnpj/v1/{cnpj}"
-    try:
-        resp = session.get(url, timeout=15)
-        resp.raise_for_status()
-        data = resp.json()
-        return data.get("email") or None
-    except requests.RequestException:
-        return None
-
-
-def buscar_email_brasilapi(nome: str, session: requests.Session) -> Optional[str]:
-    cnpj = buscar_cnpj_google(nome, session)
-    if not cnpj:
-        return None
-    return consultar_brasilapi(cnpj, session)
-
-
 def buscar_email_apollo(nome_empresa: str, cidade: str, session: requests.Session) -> Optional[str]:
     if not APOLLO_API_KEY:
         return None
@@ -122,7 +170,7 @@ def buscar_email_apollo(nome_empresa: str, cidade: str, session: requests.Sessio
     }
 
     try:
-        resp = session.post(url, json=payload, headers=headers, timeout=15)
+        resp = session.post(url, json=payload, headers=headers, timeout=8)
         resp.raise_for_status()
         data = resp.json()
         people = data.get("people", [])
@@ -156,10 +204,6 @@ def enrich_leads(caminho_csv: str, limite: Optional[int] = None):
             if found:
                 email = found[0]
             time.sleep(0.5)
-
-        if not email and (not website or not website.strip()):
-            email = buscar_email_brasilapi(nome, session)
-            time.sleep(1)
 
         if not email:
             email = buscar_email_apollo(nome, cidade, session)

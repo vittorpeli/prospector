@@ -1,93 +1,157 @@
-# Prospector — Coleta e Score de Leads via Apify
+# Prospector — Coleta de Leads para Venda de Websites
 
 ## Parâmetros configuráveis
 
-```
-NICHO="restaurante japonês"
+```text
+NICHO="clínicas estéticas"
 CIDADE="São Paulo"
-MAX_LEADS=50
+MAX_LEADS=100
 ```
 
-## Tarefa
+## Objetivo
 
-Executar o pipeline completo de prospecção: buscar leads no Google Maps via Apify, filtrar, calcular score e salvar `data/leads.csv`.
+Encontrar empresas locais com potencial para contratar um novo website ou melhorar sua presença digital.
 
----
-
-### 1. Coleta via Apify
-
-1. Chame o Actor `compass/crawler-google-places` com os parâmetros:
-   - `searchStringsArray`: `[NICHO]`
-   - `locationQuery`: `CIDADE`
-   - `maxCrawledPlacesPerSearch`: `MAX_LEADS`
-   - `language`: `"pt-BR"`
-2. Aguarde a execução terminar e obtenha os resultados do dataset.
-3. Cada item retornado contém os campos: `title`, `city`, `phone`/`phoneUnformatted`, `website`, `totalScore` (rating 0–5), `reviewsCount`, `url` (link do Google Maps), `searchString`.
+Executar a coleta via Google Maps usando Apify e gerar o arquivo `data/leads.csv`.
 
 ---
 
-### 2. Filtragem
+## 1. Coleta via Apify
 
-Aplique as regras abaixo em cada lead:
+Execute o Actor:
 
-| Condição | Prioridade | Ação |
-|---|---|---|
-| `website` vazio ou `null` (sem site) | **Alta** | Mantido |
-| `website` preenchido **e** `totalScore < 3.5` | **Média** | Mantido |
-| Demais casos | — | **Descartado** |
+```text
+compass/crawler-google-places
+```
 
----
+Parâmetros:
 
-### 3. Cálculo do Score
+```json
+{
+  "searchStringsArray": [NICHO],
+  "locationQuery": CIDADE,
+  "maxCrawledPlacesPerSearch": MAX_LEADS,
+  "language": "pt-BR"
+}
+```
 
-Para cada lead mantido, calcule o score somando os pontos:
+Aguarde a execução finalizar e obtenha os resultados do dataset.
 
-| Condição | Pontos |
-|---|---|
-| Sem website (`website` vazio ou `null`) | +3 |
-| `reviewsCount ≥ 20` | +2 |
-| `reviewsCount ≥ 5` | +1 |
-| `totalScore ≥ 4.5` | +2 |
-| `totalScore ≥ 4.0` | +1 |
+Campos utilizados:
 
-As condições são cumulativas (um lead pode acumular múltiplos bônus).
-
----
-
-### 4. Geração do CSV
-
-Gere o arquivo `data/leads.csv` com as seguintes colunas:
-
-| Coluna | Origem |
-|---|---|
-| Nome | `title` |
-| Cidade | `city` ou `CIDADE` se vazio |
-| Telefone | `phoneUnformatted` ou `phone` |
-| Website Atual | `website` |
-| Avaliação Google | `totalScore` |
-| Nº Avaliações | `reviewsCount` |
-| Score | calculado no passo 3 |
-| Prioridade | "Alta" ou "Média" (passo 2) |
-| Observações | vazio |
-| Email | vazio (será preenchido pelo enrich.py) |
-| Mensagem | vazio |
-| Status | `Novo` |
-| Link Google Maps | `url` |
-
-Regras:
-- Cabeçalho com os nomes das colunas exatamente como acima.
-- Delimitador: vírgula (`,`).
-- Valores que contenham vírgula devem estar entre aspas duplas.
-- Usar `\r\n` como line terminator.
-- Linha em branco no final do arquivo.
+* title
+* city
+* phone
+* phoneUnformatted
+* website
+* totalScore
+* reviewsCount
+* url
 
 ---
 
-### 5. Validação
+## 2. Filtragem
 
-Após gerar o arquivo, verifique:
-1. O arquivo `data/leads.csv` existe e não está vazio.
-2. O número de linhas (excluindo cabeçalho) é ≥ 1.
-3. As colunas correspondem exatamente às especificadas.
-4. A coluna `Status` contém apenas `Novo`.
-5. A coluna `Email` está vazia em todas as linhas.
+Mantenha apenas empresas que demonstrem operação ativa.
+
+Descartar:
+
+* reviewsCount < 10
+
+Manter:
+
+### Prioridade Alta
+
+Empresas que:
+
+* não possuem website
+
+OU
+
+* website vazio ou nulo
+
+### Prioridade Média
+
+Empresas que:
+
+* possuem website
+* reviewsCount >= 20
+
+---
+
+## 3. Cálculo do Score
+
+Começar com score = 0.
+
+Adicionar:
+
+### Website
+
+* sem website: +5
+
+### Avaliações
+
+* reviewsCount >= 20: +2
+* reviewsCount >= 50: +3
+* reviewsCount >= 100: +4
+
+### Nota Google
+
+* totalScore >= 4.0: +1
+* totalScore >= 4.5: +2
+
+---
+
+## 4. Ordenação
+
+Ordenar do maior score para o menor score.
+
+---
+
+## 5. Geração do CSV
+
+Gerar `data/leads.csv`.
+
+Colunas:
+
+| Coluna           | Valor                     |
+| ---------------- | ------------------------- |
+| Nome             | title                     |
+| Cidade           | city ou CIDADE            |
+| Telefone         | phoneUnformatted ou phone |
+| Website Atual    | website                   |
+| Avaliação Google | totalScore                |
+| Nº Avaliações    | reviewsCount              |
+| Score            | calculado                 |
+| Prioridade       | Alta ou Média             |
+| Observações      | vazio                     |
+| Email            | vazio                     |
+| Mensagem         | vazio                     |
+| Status           | Novo                      |
+| Link Google Maps | url                       |
+
+---
+
+## 6. Regras
+
+* Delimitador: vírgula (,)
+* Encoding: UTF-8
+* Line terminator: CRLF (\r\n)
+* Cabeçalho obrigatório
+* Adicionar linha em branco ao final do arquivo
+
+---
+
+## 7. Validação
+
+Antes de finalizar:
+
+1. O arquivo `data/leads.csv` existe.
+2. O arquivo possui pelo menos 1 lead.
+3. Todas as colunas estão presentes.
+4. Todos os leads possuem Status = Novo.
+5. Todos os leads possuem Email vazio.
+6. Os leads estão ordenados por Score decrescente.
+
+```
+```
